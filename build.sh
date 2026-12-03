@@ -229,18 +229,23 @@ fi
 ## Mac OS X (arm64 and x64)
 if [[ ${OS_NAME} == Darwin ]]; then
     rm -f CMakeCache.txt
-    cmake -DCMAKE_BUILD_TYPE=Release -DAARU_BUILD_PACKAGE=1 -DAARU_MACOS_TARGET_ARCH=x86_64 \
-          -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=x86_64 .
-    make
-    mkdir -p runtimes/osx-x64/native
-    mv libAaru.Checksums.Native.dylib runtimes/osx-x64/native
 
-    rm -f CMakeCache.txt
-    cmake -DCMAKE_BUILD_TYPE=Release -DAARU_BUILD_PACKAGE=1 -DAARU_MACOS_TARGET_ARCH=arm64 \
-          -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=arm64 .
-    make
-    mkdir -p runtimes/osx-arm64/native
-    mv libAaru.Checksums.Native.dylib runtimes/osx-arm64/native
+    for MAC_ARCH in x86_64 arm64; do
+        case ${MAC_ARCH} in
+            x86_64) MAC_RID=osx-x64 ;;
+            arm64)  MAC_RID=osx-arm64 ;;
+        esac
+
+        MAC_BUILD_DIR=build-${MAC_RID}
+        rm -rf "${MAC_BUILD_DIR}"
+        cmake -S . -B "${MAC_BUILD_DIR}" -DCMAKE_BUILD_TYPE=Release -DAARU_BUILD_PACKAGE=1 \
+              -DAARU_MACOS_TARGET_ARCH=${MAC_ARCH} -DCMAKE_OSX_ARCHITECTURES=${MAC_ARCH} \
+              -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=${MAC_ARCH}
+        cmake --build "${MAC_BUILD_DIR}"
+        mkdir -p runtimes/${MAC_RID}/native
+        mv "${MAC_BUILD_DIR}/libAaru.Checksums.Native.dylib" runtimes/${MAC_RID}/native/
+        rm -rf "${MAC_BUILD_DIR}"
+    done
 fi
 
 # TODO: "linux-musl-x64"
@@ -248,8 +253,11 @@ fi
 # TODO: "linux-musl-arm"
 
 # Big-endian targets are disabled, do not package stale binaries from older builds
-rm -rf runtimes/linux-mips64 runtimes/linux-s390x
+if [[ ${MAC_ONLY} == 0 ]]; then
+    # Big-endian targets are disabled, do not package stale binaries from older builds
+    rm -rf runtimes/linux-mips64 runtimes/linux-s390x
 
-nuget pack
+    nuget pack
+fi
 
 rm -f CMakeCache.txt
