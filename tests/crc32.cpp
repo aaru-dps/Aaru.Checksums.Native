@@ -447,3 +447,99 @@ TEST_F(crc32Fixture, crc32_vmull_2352bytes)
 }
 
 #endif
+
+// A second update whose data starts at every possible alignment must give the same CRC as a single pass.
+// The folding implementations used to lose part of the previous CRC when 1 to 3 bytes preceded a 16-byte boundary.
+static const uint32_t split_lengths[] = {1, 3, 4, 15, 16, 17, 31, 64, 100, 1000};
+
+TEST_F(crc32Fixture, crc32_auto_split_alignments)
+{
+    for(uint32_t offset = 0; offset < 16; offset++)
+        for(uint32_t second : split_lengths)
+        {
+            const uint32_t first    = 32 + offset;
+            uint32_t       expected = CRC32_ISO_SEED;
+            uint32_t       crc;
+
+            crc32_slicing(&expected, buffer, first + second);
+            expected ^= CRC32_ISO_SEED;
+
+            crc32_ctx *ctx = crc32_init();
+            EXPECT_NE(ctx, nullptr);
+            crc32_update(ctx, buffer, first);
+            crc32_update(ctx, buffer + first, second);
+            crc32_final(ctx, &crc);
+            crc32_free(ctx);
+
+            EXPECT_EQ(crc, expected) << "offset " << offset << ", second length " << second;
+        }
+}
+
+// Short inputs placed at the very end of an allocation, so reading past them is visible to memory checkers
+TEST_F(crc32Fixture, crc32_auto_short_lengths)
+{
+    for(uint32_t len = 0; len < 16; len++)
+    {
+        uint8_t *tail     = (uint8_t *)malloc(len ? len : 1);
+        uint32_t expected = CRC32_ISO_SEED;
+        uint32_t crc;
+
+        memcpy(tail, buffer, len);
+        crc32_slicing(&expected, tail, len);
+        expected ^= CRC32_ISO_SEED;
+
+        crc32_ctx *ctx = crc32_init();
+        EXPECT_NE(ctx, nullptr);
+        crc32_update(ctx, tail, len);
+        crc32_final(ctx, &crc);
+        crc32_free(ctx);
+        free(tail);
+
+        EXPECT_EQ(crc, expected) << "length " << len;
+    }
+}
+
+#if defined(__x86_64__) || defined(__amd64) || defined(_M_AMD64) || defined(_M_X64) || defined(__I386__) || \
+    defined(__i386__) || defined(__THW_INTEL) || defined(_M_IX86)
+TEST_F(crc32Fixture, crc32_clmul_split_alignments)
+{
+    if(!have_clmul()) return;
+
+    for(uint32_t offset = 0; offset < 16; offset++)
+        for(uint32_t second : split_lengths)
+        {
+            const uint32_t first    = 32 + offset;
+            uint32_t       expected = CRC32_ISO_SEED;
+            uint32_t       crc      = CRC32_ISO_SEED;
+
+            crc32_slicing(&expected, buffer, first + second);
+
+            crc = ~crc32_clmul(~crc, buffer, first);
+            crc = ~crc32_clmul(~crc, buffer + first, second);
+
+            EXPECT_EQ(crc, expected) << "offset " << offset << ", second length " << second;
+        }
+}
+#endif
+
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(__arm__) || defined(_M_ARM)
+TEST_F(crc32Fixture, crc32_vmull_split_alignments)
+{
+    if(!have_neon()) return;
+
+    for(uint32_t offset = 0; offset < 16; offset++)
+        for(uint32_t second : split_lengths)
+        {
+            const uint32_t first    = 32 + offset;
+            uint32_t       expected = CRC32_ISO_SEED;
+            uint32_t       crc      = CRC32_ISO_SEED;
+
+            crc32_slicing(&expected, buffer, first + second);
+
+            crc = ~crc32_vmull(~crc, buffer, first);
+            crc = ~crc32_vmull(~crc, buffer + first, second);
+
+            EXPECT_EQ(crc, expected) << "offset " << offset << ", second length " << second;
+        }
+}
+#endif

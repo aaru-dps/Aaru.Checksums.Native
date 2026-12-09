@@ -64,7 +64,7 @@ AARU_EXPORT int AARU_CALL crc32_update(crc32_ctx *ctx, const uint8_t *data, uint
     defined(__i386__) || defined(__THW_INTEL) || defined(_M_IX86)
     if(have_clmul())
     {
-        ctx->crc = ~crc32_clmul(~ctx->crc, data, (long)len);
+        ctx->crc = ~crc32_clmul(~ctx->crc, data, len);
 
         return 0;
     }

@@ -224,15 +224,38 @@ TARGET_WITH_CLMUL static void partial_fold(const size_t len, __m128i *xmm_crc0, 
  *
  * @param previous_crc The previously calculated CRC32 checksum.
  * @param data Pointer to the input data buffer.
- * @param len Length of the input data in bytes.
+ * @param data_len Length of the input data in bytes.
  *
  * @return The calculated CRC32 checksum.
  */
-AARU_EXPORT TARGET_WITH_CLMUL uint32_t AARU_CALL crc32_clmul(uint32_t previous_crc, const uint8_t *data, long len)
+/**
+ * @brief Updates a CRC-32 with a few bytes using the lookup table.
+ *
+ * Used for inputs too short for folding, and for a 1 to 3 byte unaligned head: the folding code cannot merge the
+ * 4-byte previous CRC into a head shorter than 4 bytes.
+ *
+ * @param previous_crc The previous CRC-32, in the same (inverted) form the folding function takes and returns.
+ * @param data Pointer to the input data buffer.
+ * @param len Number of bytes to process.
+ *
+ * @return The updated CRC-32, in the same form as previous_crc.
+ */
+static uint32_t crc32_table_bytes(uint32_t previous_crc, const uint8_t *data, size_t len)
 {
+    uint32_t crc = ~previous_crc;
+
+    while(len--) crc = (crc >> 8) ^ crc32_table[0][(crc & 0xFF) ^ *data++];
+
+    return ~crc;
+}
+
+AARU_EXPORT TARGET_WITH_CLMUL uint32_t AARU_CALL crc32_clmul(uint32_t previous_crc, const uint8_t *data,
+                                                             uint32_t data_len)
+{
+    int64_t       len = data_len;
     unsigned long algn_diff;
     __m128i       xmm_t0, xmm_t1, xmm_t2, xmm_t3;
-    __m128i       xmm_initial = _mm_cvtsi32_si128(previous_crc);
+    __m128i       xmm_initial;
     __m128i       xmm_crc0    = _mm_cvtsi32_si128(0x9db42487);
     __m128i       xmm_crc1    = _mm_setzero_si128();
     __m128i       xmm_crc2    = _mm_setzero_si128();
@@ -248,32 +271,23 @@ AARU_EXPORT TARGET_WITH_CLMUL uint32_t AARU_CALL crc32_clmul(uint32_t previous_c
     uint32_t crc;
     __m128i  x_tmp0, x_tmp1, x_tmp2, crc_fold;
 
-    if(len < 16)
+    /* A head of 1 to 3 bytes cannot carry the whole previous CRC through partial_fold, so use the table for it */
+    if(len >= 16)
     {
-        if(len == 0) return previous_crc;
-        if(len < 4)
+        algn_diff = (0 - (uintptr_t)data) & 0xF;
+        if(algn_diff && algn_diff < 4)
         {
-            /*
-             * no idea how to do this for <4 bytes, delegate to classic impl.
-             */
-            uint32_t crc = ~previous_crc;
-            switch(len)
-            {
-                case 3:
-                    crc = (crc >> 8) ^ crc32_table[0][(crc & 0xFF) ^ *data++];
-                case 2:
-                    crc = (crc >> 8) ^ crc32_table[0][(crc & 0xFF) ^ *data++];
-                case 1:
-                    crc = (crc >> 8) ^ crc32_table[0][(crc & 0xFF) ^ *data++];
-            }
-            return ~crc;
+            previous_crc  = crc32_table_bytes(previous_crc, data, algn_diff);
+            data         += algn_diff;
+            len          -= algn_diff;
         }
-        xmm_crc_part = _mm_loadu_si128((__m128i *)data);
-        XOR_INITIAL(xmm_crc_part);
-        goto partial;
     }
 
-    /* this alignment computation would be wrong for len<16 handled above */
+    /* Too short to fold, and loading 16 bytes would read past the end of the buffer */
+    if(len < 16) return crc32_table_bytes(previous_crc, data, (size_t)len);
+
+    xmm_initial = _mm_cvtsi32_si128(previous_crc);
+
     algn_diff = (0 - (uintptr_t)data) & 0xF;
     if(algn_diff)
     {
@@ -370,7 +384,6 @@ AARU_EXPORT TARGET_WITH_CLMUL uint32_t AARU_CALL crc32_clmul(uint32_t previous_c
         XOR_INITIAL(xmm_crc_part);
     }
 
-partial:
     partial_fold(len, &xmm_crc0, &xmm_crc1, &xmm_crc2, &xmm_crc3, &xmm_crc_part);
 
 done:

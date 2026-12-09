@@ -239,18 +239,40 @@ TARGET_WITH_NEON FORCE_INLINE void partial_fold(const size_t len, uint64x2_t *q_
  *
  * @param previous_crc The previous CRC value.
  * @param data The data buffer.
- * @param len The length of the data buffer.
+ * @param data_len The length of the data buffer.
  *
  * @return The CRC-32 checksum of the given data.
  */
-TARGET_WITH_NEON uint32_t crc32_vmull(uint32_t previous_crc, const uint8_t *data, long len)
+/**
+ * @brief Updates a CRC-32 with a few bytes using the lookup table.
+ *
+ * Used for inputs too short for folding, and for a 1 to 3 byte unaligned head: the folding code cannot merge the
+ * 4-byte previous CRC into a head shorter than 4 bytes.
+ *
+ * @param previous_crc The previous CRC-32, in the same (inverted) form the folding function takes and returns.
+ * @param data Pointer to the input data buffer.
+ * @param len Number of bytes to process.
+ *
+ * @return The updated CRC-32, in the same form as previous_crc.
+ */
+static uint32_t crc32_table_bytes(uint32_t previous_crc, const uint8_t *data, size_t len)
 {
+    uint32_t crc = ~previous_crc;
+
+    while(len--) crc = (crc >> 8) ^ crc32_table[0][(crc & 0xFF) ^ *data++];
+
+    return ~crc;
+}
+
+TARGET_WITH_NEON uint32_t crc32_vmull(uint32_t previous_crc, const uint8_t *data, uint32_t data_len)
+{
+    int64_t       len = data_len;
     unsigned long algn_diff;
     uint64x2_t    q_t0;
     uint64x2_t    q_t1;
     uint64x2_t    q_t2;
     uint64x2_t    q_t3;
-    uint64x2_t    q_initial = vreinterpretq_u64_u32(vsetq_lane_u32(previous_crc, vdupq_n_u32(0), 0));
+    uint64x2_t    q_initial;
     uint64x2_t    q_crc0    = vreinterpretq_u64_u32(vsetq_lane_u32(0x9db42487, vdupq_n_u32(0), 0));
     uint64x2_t    q_crc1    = vreinterpretq_u64_u32(vdupq_n_u32(0));
     uint64x2_t    q_crc2    = vreinterpretq_u64_u32(vdupq_n_u32(0));
@@ -269,32 +291,23 @@ TARGET_WITH_NEON uint32_t crc32_vmull(uint32_t previous_crc, const uint8_t *data
     uint64x2_t x_tmp2;
     uint64x2_t crc_fold;
 
-    if(len < 16)
+    /* A head of 1 to 3 bytes cannot carry the whole previous CRC through partial_fold, so use the table for it */
+    if(len >= 16)
     {
-        if(len == 0) return previous_crc;
-        if(len < 4)
+        algn_diff = (0 - (uintptr_t)data) & 0xF;
+        if(algn_diff && algn_diff < 4)
         {
-            /*
-             * no idea how to do this for <4 bytes, delegate to classic impl.
-             */
-            uint32_t crc = ~previous_crc;
-            switch(len)
-            {
-                case 3:
-                    crc = (crc >> 8) ^ crc32_table[0][(crc & 0xFF) ^ *data++];
-                case 2:
-                    crc = (crc >> 8) ^ crc32_table[0][(crc & 0xFF) ^ *data++];
-                case 1:
-                    crc = (crc >> 8) ^ crc32_table[0][(crc & 0xFF) ^ *data++];
-            }
-            return ~crc;
+            previous_crc  = crc32_table_bytes(previous_crc, data, algn_diff);
+            data         += algn_diff;
+            len          -= algn_diff;
         }
-        q_crc_part = vreinterpretq_u64_u32(vld1q_u32((const uint32_t *)data));
-        XOR_INITIAL(q_crc_part);
-        goto partial;
     }
 
-    /* this alignment computation would be wrong for len<16 handled above */
+    /* Too short to fold, and loading 16 bytes would read past the end of the buffer */
+    if(len < 16) return crc32_table_bytes(previous_crc, data, (size_t)len);
+
+    q_initial = vreinterpretq_u64_u32(vsetq_lane_u32(previous_crc, vdupq_n_u32(0), 0));
+
     algn_diff = (0 - (uintptr_t)data) & 0xF;
     if(algn_diff)
     {
@@ -391,7 +404,6 @@ TARGET_WITH_NEON uint32_t crc32_vmull(uint32_t previous_crc, const uint8_t *data
         XOR_INITIAL(q_crc_part);
     }
 
-partial:
     partial_fold(len, &q_crc0, &q_crc1, &q_crc2, &q_crc3, &q_crc_part);
 
 done:
