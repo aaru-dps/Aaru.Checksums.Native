@@ -123,6 +123,27 @@ static void cpuidex(int info, int count, unsigned *eax, unsigned *ebx, unsigned 
 }
 
 /**
+ * @brief Reads extended control register 0 (XCR0).
+ *
+ * XCR0 tells which register states the operating system saves and restores on a context switch.
+ * It must only be read when CPUID reports OSXSAVE, otherwise the instruction faults.
+ *
+ * @return The low 32 bits of XCR0.
+ */
+static unsigned xgetbv0(void)
+{
+#ifdef _MSC_VER
+    return (unsigned)_xgetbv(0);
+#else
+    /* GCC, clang: encoded by hand so the file does not need to be built with -mxsave */
+    unsigned eax, edx;
+    __asm__ __volatile__(".byte 0x0f, 0x01, 0xd0" : "=a"(eax), "=d"(edx) : "c"(0));
+    (void)edx;
+    return eax;
+#endif
+}
+
+/**
  * @brief Checks if the hardware supports the CLMUL instruction set.
  *
  * The function checks if the system's CPU supports the CLMUL (Carry-Less Multiplication) instruction set.
@@ -185,6 +206,18 @@ int have_ssse3(void)
 int have_avx2(void)
 {
     unsigned eax, ebx, ecx, edx;
+
+    /* Leaf 7 only exists if the CPU reports it; older CPUs answer an out of range leaf with unrelated data */
+    cpuid(0 /* highest basic leaf */, &eax, &ebx, &ecx, &edx);
+    if(eax < 7) return 0;
+
+    /* The OS must use XSAVE (bit 27) and the CPU must have AVX (bit 28) before XCR0 can be read */
+    cpuid(1 /* feature bits */, &eax, &ebx, &ecx, &edx);
+    if((ecx & 0x18000000) != 0x18000000) return 0;
+
+    /* The OS must save and restore both XMM (bit 1) and YMM (bit 2) state, or using YMM registers faults */
+    if((xgetbv0() & 0x6) != 0x6) return 0;
+
     cpuidex(7 /* extended feature bits */, 0, &eax, &ebx, &ecx, &edx);
 
     return ebx & 0x20;
