@@ -61,6 +61,9 @@ AARU_EXPORT int AARU_CALL crc64_update(crc64_ctx *ctx, const uint8_t *data, uint
 {
     if(!ctx || !data) return -1;
 
+    /* Nothing to add; the folding implementations need at least one byte */
+    if(len == 0) return 0;
+
 #if defined(__x86_64__) || defined(__amd64) || defined(_M_AMD64) || defined(_M_X64) || defined(__I386__) || \
     defined(__i386__) || defined(__THW_INTEL) || defined(_M_IX86)
     if(have_clmul())

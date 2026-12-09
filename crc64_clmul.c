@@ -79,12 +79,14 @@ TARGET_WITH_CLMUL static __m128i fold(__m128i in, __m128i foldConstants)
  *
  * @param previous_crc The previously calculated CRC-64 checksum.
  * @param data Pointer to the input data buffer.
- * @param len Length of the input data in bytes.
+ * @param data_len Length of the input data in bytes.
  *
  * @return The calculated CRC-64 checksum.
  */
-AARU_EXPORT TARGET_WITH_CLMUL uint64_t AARU_CALL crc64_clmul(uint64_t crc, const uint8_t *data, long length)
+AARU_EXPORT TARGET_WITH_CLMUL uint64_t AARU_CALL crc64_clmul(uint64_t crc, const uint8_t *data, uint32_t data_len)
 {
+    int64_t length = data_len;
+
     const uint64_t k1 = 0xe05dd497ca393ae4;  // bitReflect(expMod65(128 + 64, poly, 1)) << 1;
     const uint64_t k2 = 0xdabe95afc7875f40;  // bitReflect(expMod65(128, poly, 1)) << 1;
     const uint64_t mu = 0x9c3e466c172963d5;  // (bitReflect(div129by65(poly)) << 1) | 1;
@@ -92,6 +94,9 @@ AARU_EXPORT TARGET_WITH_CLMUL uint64_t AARU_CALL crc64_clmul(uint64_t crc, const
 
     const __m128i foldConstants1 = _mm_set_epi64x(k2, k1);
     const __m128i foldConstants2 = _mm_set_epi64x(p, mu);
+
+    /* With no data there is no block to fold, the code below would process bytes that are not part of the input */
+    if(length == 0) return crc;
 
     const uint8_t *end = data + length;
 

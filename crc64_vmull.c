@@ -53,12 +53,15 @@ TARGET_WITH_NEON FORCE_INLINE uint64x2_t fold(uint64x2_t in, uint64x2_t foldCons
  *
  * @param previous_crc The previous CRC value.
  * @param data The data buffer.
- * @param len The length of the data buffer.
+ * @param data_len The length of the data buffer.
  *
  * @return The CRC-64 checksum of the given data.
  */
-AARU_EXPORT TARGET_WITH_NEON uint64_t AARU_CALL crc64_vmull(uint64_t previous_crc, const uint8_t *data, long len)
+AARU_EXPORT TARGET_WITH_NEON uint64_t AARU_CALL crc64_vmull(uint64_t previous_crc, const uint8_t *data,
+                                                            uint32_t data_len)
 {
+    int64_t len = data_len;
+
     const uint64_t k1 = 0xe05dd497ca393ae4;  // bitReflect(expMod65(128 + 64, poly, 1)) << 1;
     const uint64_t k2 = 0xdabe95afc7875f40;  // bitReflect(expMod65(128, poly, 1)) << 1;
     const uint64_t mu = 0x9c3e466c172963d5;  // (bitReflect(div129by65(poly)) << 1) | 1;
@@ -66,6 +69,9 @@ AARU_EXPORT TARGET_WITH_NEON uint64_t AARU_CALL crc64_vmull(uint64_t previous_cr
 
     const uint64x2_t foldConstants1 = vcombine_u64(vcreate_u64(k1), vcreate_u64(k2));
     const uint64x2_t foldConstants2 = vcombine_u64(vcreate_u64(mu), vcreate_u64(p));
+
+    /* With no data there is no block to fold, the code below would process bytes that are not part of the input */
+    if(len == 0) return previous_crc;
 
     const uint8_t *end = data + len;
 

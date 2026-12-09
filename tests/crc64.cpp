@@ -366,3 +366,60 @@ TEST_F(crc64Fixture, crc64_vmull_2352bytes)
 }
 
 #endif
+
+// An update with no data must not change the CRC, wherever the pointer is aligned
+TEST_F(crc64Fixture, crc64_auto_empty_update)
+{
+    for(uint32_t offset = 0; offset < 16; offset++)
+    {
+        uint64_t expected = CRC64_ECMA_SEED;
+        uint64_t crc;
+
+        crc64_slicing(&expected, buffer + offset, 100);
+        expected ^= CRC64_ECMA_SEED;
+
+        crc64_ctx *ctx = crc64_init();
+        EXPECT_NE(ctx, nullptr);
+        crc64_update(ctx, buffer + offset, 0);
+        crc64_update(ctx, buffer + offset, 100);
+        crc64_update(ctx, buffer + offset + 100, 0);
+        crc64_update(ctx, buffer + offset, 0);
+        crc64_final(ctx, &crc);
+        crc64_free(ctx);
+
+        EXPECT_EQ(crc, expected) << "offset " << offset;
+    }
+}
+
+#if defined(__x86_64__) || defined(__amd64) || defined(_M_AMD64) || defined(_M_X64) || defined(__I386__) || \
+    defined(__i386__) || defined(__THW_INTEL) || defined(_M_IX86)
+TEST_F(crc64Fixture, crc64_clmul_empty)
+{
+    if(!have_clmul()) return;
+
+    for(uint32_t offset = 0; offset < 16; offset++)
+    {
+        uint64_t crc = 0x0123456789ABCDEF;
+
+        crc = ~crc64_clmul(~crc, buffer + offset, 0);
+
+        EXPECT_EQ(crc, 0x0123456789ABCDEF) << "offset " << offset;
+    }
+}
+#endif
+
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(__arm__) || defined(_M_ARM)
+TEST_F(crc64Fixture, crc64_vmull_empty)
+{
+    if(!have_neon()) return;
+
+    for(uint32_t offset = 0; offset < 16; offset++)
+    {
+        uint64_t crc = 0x0123456789ABCDEF;
+
+        crc = ~crc64_vmull(~crc, buffer + offset, 0);
+
+        EXPECT_EQ(crc, 0x0123456789ABCDEF) << "offset " << offset;
+    }
+}
+#endif
