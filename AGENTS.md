@@ -11,7 +11,6 @@ This is a native C library providing checksum and hashing algorithms for the [Aa
 ├── CMakeLists.txt    # CMake build configuration
 ├── build.sh          # Cross-compilation build script
 ├── tests/            # Google Test based unit tests
-├── benchmarks/       # Performance benchmarks
 ├── docker/           # Dockcross Docker images
 ├── runtimes/         # Built native libraries per platform
 └── lib/              # Third-party libraries
@@ -26,7 +25,6 @@ This is a native C library providing checksum and hashing algorithms for the [Aa
 - **CRC-64** (`crc64.c`, `crc64.h`) - ECMA polynomial, with CLMUL and VMULL optimizations
 - **Fletcher-16** (`fletcher16.c`, `fletcher16.h`) - with SSSE3, AVX2, NEON optimizations
 - **Fletcher-32** (`fletcher32.c`, `fletcher32.h`) - with SSSE3, AVX2, NEON optimizations
-- **SpamSum** (`spamsum.c`, `spamsum.h`) - fuzzy hashing
 
 ## SIMD Support
 

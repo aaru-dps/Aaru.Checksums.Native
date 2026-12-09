@@ -17,7 +17,6 @@ Currently implemented algorithms are:
 - CRC-64 (ECMA polynomial)
 - Fletcher-16
 - Fletcher-32
-- SpamSum
 
 Each of these algorithms have a corresponding license, that can be found in their corresponding file header.
 

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 env:
-  CMAKE_FLAGS: -DCMAKE_BUILD_TYPE=Release -DAARU_BUILD_BENCHMARKS=OFF
+  CMAKE_FLAGS: -DCMAKE_BUILD_TYPE=Release
 
 jobs:
   # Linux targets built with the same dockcross images as build.sh.
