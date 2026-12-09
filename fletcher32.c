@@ -111,6 +111,9 @@ AARU_EXPORT void AARU_CALL fletcher32_slicing(uint16_t *sum1, uint16_t *sum2, co
     uint32_t s2 = *sum2;
     unsigned n;
 
+    /* An empty update must leave the sums untouched, as the SIMD implementations do */
+    if(len == 0) return;
+
     /* in case user likes doing a byte at a time, keep it fast */
     if(len == 1)
     {

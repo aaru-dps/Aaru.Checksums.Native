@@ -547,3 +547,99 @@ TEST_F(fletcher32Fixture, fletcher32_ssse3_2352bytes)
 }
 
 #endif
+
+// Every implementation must agree on the cases below: no data at all, and 0xFF bytes fed one at a time,
+// which keep the sums at a multiple of the modulus.
+static const uint8_t ff_bytes[64] = {
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+
+typedef void (*fletcher32_fn)(uint16_t *sum1, uint16_t *sum2, const uint8_t *data, uint32_t len);
+
+static void check_fletcher32_edge_cases(fletcher32_fn fn)
+{
+    uint16_t sum1 = 0xFFFF;
+    uint16_t sum2 = 0xFFFF;
+
+    // No data: the sums keep their initial value
+    fn(&sum1, &sum2, ff_bytes, 0);
+    EXPECT_EQ(sum1, 0xFFFF);
+    EXPECT_EQ(sum2, 0xFFFF);
+
+    // One byte per call must match the same bytes in a single call
+    for(uint32_t count = 1; count <= 64; count++)
+    {
+        uint16_t whole1 = 0xFFFF, whole2 = 0xFFFF;
+        uint16_t split1 = 0xFFFF, split2 = 0xFFFF;
+
+        fletcher32_slicing(&whole1, &whole2, ff_bytes, count);
+        for(uint32_t i = 0; i < count; i++) fn(&split1, &split2, ff_bytes + i, 1);
+
+        EXPECT_EQ(split1, whole1) << count << " bytes";
+        EXPECT_EQ(split2, whole2) << count << " bytes";
+    }
+}
+
+static void fletcher32_slicing_fn(uint16_t *sum1, uint16_t *sum2, const uint8_t *data, uint32_t len)
+{
+    fletcher32_slicing(sum1, sum2, data, len);
+}
+
+TEST_F(fletcher32Fixture, fletcher32_slicing_edge_cases) { check_fletcher32_edge_cases(fletcher32_slicing_fn); }
+
+TEST_F(fletcher32Fixture, fletcher32_auto_empty)
+{
+    fletcher32_ctx *ctx = fletcher32_init();
+    uint32_t        fletcher;
+
+    EXPECT_NE(ctx, nullptr);
+
+    fletcher32_update(ctx, ff_bytes, 0);
+    fletcher32_final(ctx, &fletcher);
+    fletcher32_free(ctx);
+
+    EXPECT_EQ(fletcher, (uint32_t)((0xFFFF << 16) | 0xFFFF));
+}
+
+#if defined(__aarch64__) || defined(_M_ARM64) || ((defined(__arm__) || defined(_M_ARM)) && !defined(_WIN32))
+static void fletcher32_neon_fn(uint16_t *sum1, uint16_t *sum2, const uint8_t *data, uint32_t len)
+{
+    fletcher32_neon(sum1, sum2, data, len);
+}
+
+TEST_F(fletcher32Fixture, fletcher32_neon_edge_cases)
+{
+    if(!have_neon()) return;
+
+    check_fletcher32_edge_cases(fletcher32_neon_fn);
+}
+#endif
+
+#if defined(__x86_64__) || defined(__amd64) || defined(_M_AMD64) || defined(_M_X64) || defined(__I386__) || \
+    defined(__i386__) || defined(__THW_INTEL) || defined(_M_IX86)
+static void fletcher32_avx2_fn(uint16_t *sum1, uint16_t *sum2, const uint8_t *data, uint32_t len)
+{
+    fletcher32_avx2(sum1, sum2, data, len);
+}
+
+static void fletcher32_ssse3_fn(uint16_t *sum1, uint16_t *sum2, const uint8_t *data, uint32_t len)
+{
+    fletcher32_ssse3(sum1, sum2, data, len);
+}
+
+TEST_F(fletcher32Fixture, fletcher32_avx2_edge_cases)
+{
+    if(!have_avx2()) return;
+
+    check_fletcher32_edge_cases(fletcher32_avx2_fn);
+}
+
+TEST_F(fletcher32Fixture, fletcher32_ssse3_edge_cases)
+{
+    if(!have_ssse3()) return;
+
+    check_fletcher32_edge_cases(fletcher32_ssse3_fn);
+}
+#endif
