@@ -1,6 +1,7 @@
-name: Retry release
+name: Retry
 
-# GitHub cancels a job when it finds no free runner for it, which would leave a tag without release.
+# GitHub cancels a job when it finds no free runner for it, which leaves a tag
+# without release, or marks CI as failed.
 # When that is the only thing that went wrong, run those jobs, and the ones that need them, again.
 # Real failures and manual cancellations are left alone.
 #
@@ -8,7 +9,7 @@ name: Retry release
 
 on:
   workflow_run:
-    workflows: [ Release ]
+    workflows: [ Release, CI ]
     types: [ completed ]
 
 permissions:

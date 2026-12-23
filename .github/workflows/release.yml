@@ -40,7 +40,7 @@ jobs:
     needs: check
     runs-on: ubuntu-24.04
     strategy:
-      # A target left without a runner must not cancel the others: release-retry.yml retries only that one.
+      # A target left without a runner must not cancel the others: retry.yml retries only that one.
       fail-fast: false
       matrix:
         # Big-endian targets are disabled in build.sh: CRC-16/32/64 fail tests on big-endian.
@@ -93,8 +93,9 @@ jobs:
     name: osx-x64, osx-arm64
     needs: check
     # Both architectures are cross-compiled from the same Xcode, so the host does not matter.
-    # GitHub is often short of ARM64 macOS runners, use an Intel one.
-    runs-on: macos-26-intel
+    # GitHub is often short of macOS runners, so alternate between Intel (odd attempts) and ARM64 (even
+    # attempts) each time retry.yml runs this again.
+    runs-on: ${{ (endsWith(github.run_attempt, '1') || endsWith(github.run_attempt, '3') || endsWith(github.run_attempt, '5') || endsWith(github.run_attempt, '7') || endsWith(github.run_attempt, '9')) && 'macos-26-intel' || 'macos-26' }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
     steps:
